@@ -133,6 +133,177 @@ def _column_container_bbox(
     return BBox(x0=content_x0, y0=item_bbox.y0, x1=content_x1, y1=item_bbox.y1)
 
 
+def _cluster_grid_edges(coords: list[float], tol: float = 2.0) -> list[float]:
+    if not coords:
+        return []
+    sorted_c = sorted(coords)
+    clusters: list[list[float]] = [[sorted_c[0]]]
+    for val in sorted_c[1:]:
+        if val - clusters[-1][-1] <= tol:
+            clusters[-1].append(val)
+        else:
+            clusters.append([val])
+    return [sum(cl) / len(cl) for cl in clusters]
+
+
+def _nearest_edge_idx(edges: list[float], val: float) -> int:
+    return min(range(len(edges)), key=lambda idx: abs(edges[idx] - val))
+
+
+def _recover_missed_vector_tables(
+    p_page: Any,
+    page_no: int,
+    existing_table_bboxes: list[BBox],
+    existing_non_table_masked: list[BBox],
+    start_tbl_idx: int,
+) -> list[TableBlock]:
+    """Recover explicit vector-bordered tables missed by Docling Layout (e.g. behind watermarks)."""
+    try:
+        found_tables = (
+            p_page.find_tables(
+                table_settings={
+                    "vertical_strategy": "lines",
+                    "horizontal_strategy": "lines",
+                    "snap_tolerance": 4.0,
+                    "join_tolerance": 4.0,
+                    "edge_min_length": 6.0,
+                }
+            )
+            or p_page.find_tables()
+            or []
+        )
+    except Exception:
+        return []
+
+    recovered: list[TableBlock] = []
+    tbl_idx = start_tbl_idx
+
+    for vt in found_tables:
+        tx0, ty0, tx1, ty1 = vt.bbox
+        tbox = BBox(x0=float(tx0), y0=float(ty0), x1=float(tx1), y1=float(ty1))
+        if tbox.width < 40.0 or tbox.height < 20.0:
+            continue
+
+        # Skip if Docling already detected this table or if it's mostly inside a figure/formula
+        if any(
+            tbox.intersection_ratio(tb) > 0.35 or tb.intersection_ratio(tbox) > 0.35
+            for tb in existing_table_bboxes
+        ):
+            continue
+        if any(tbox.intersection_ratio(mb) > 0.65 for mb in existing_non_table_masked):
+            continue
+
+        rows = getattr(vt, "rows", None) or []
+        if not rows:
+            continue
+
+        try:
+            extracted = vt.extract() or []
+        except Exception:
+            continue
+
+        # Collect unique cell bboxes and their extracted text
+        unique_cells: dict[tuple[float, float, float, float], str] = {}
+        x_coords: list[float] = []
+        y_coords: list[float] = []
+        for r_i, row_obj in enumerate(rows):
+            for c_i, c_bbox in enumerate(row_obj.cells):
+                if c_bbox is None:
+                    continue
+                key = (
+                    round(float(c_bbox[0]), 2),
+                    round(float(c_bbox[1]), 2),
+                    round(float(c_bbox[2]), 2),
+                    round(float(c_bbox[3]), 2),
+                )
+                if key not in unique_cells:
+                    raw_val = ""
+                    if r_i < len(extracted) and c_i < len(extracted[r_i]) and extracted[r_i][c_i]:
+                        raw_val = str(extracted[r_i][c_i])
+                    unique_cells[key] = " ".join(ln.strip() for ln in raw_val.splitlines() if ln.strip())
+                    x_coords.extend((key[0], key[2]))
+                    y_coords.extend((key[1], key[3]))
+
+        col_edges = _cluster_grid_edges(x_coords, tol=2.0)
+        row_edges = _cluster_grid_edges(y_coords, tol=2.0)
+        num_cols = max(0, len(col_edges) - 1)
+        num_rows = max(0, len(row_edges) - 1)
+        if num_rows < 1 or num_cols < 1 or (num_rows < 2 and num_cols < 2):
+            continue
+
+        non_empty_count = sum(1 for txt in unique_cells.values() if txt)
+        if non_empty_count < 2:
+            continue
+
+        col_samples: dict[int, list[float]] = {c: [] for c in range(num_cols)}
+        cells: list[TableCellIR] = []
+        for key, c_text in unique_cells.items():
+            c_start = _nearest_edge_idx(col_edges, key[0])
+            c_end = _nearest_edge_idx(col_edges, key[2])
+            r_start = _nearest_edge_idx(row_edges, key[1])
+            r_end = _nearest_edge_idx(row_edges, key[3])
+            c_span = max(1, c_end - c_start)
+            r_span = max(1, r_end - r_start)
+            if c_start >= num_cols or r_start >= num_rows:
+                continue
+
+            cbox = BBox(x0=key[0], y0=key[1], x1=key[2], y1=key[3])
+            if c_span == 1 and cbox.width > 4.0:
+                col_samples[c_start].append(cbox.width)
+
+            runs, align = extract_styled_runs(p_page, cbox, fallback_text=c_text)
+            if not runs and c_text:
+                runs = [TextRun(text=c_text, font_size_pt=9.0, bold=(r_start == 0))]
+            cells.append(
+                TableCellIR(
+                    row=r_start,
+                    col=c_start,
+                    row_span=r_span,
+                    col_span=c_span,
+                    text=c_text,
+                    runs=runs,
+                    is_header=(r_start == 0),
+                    alignment=align,
+                )
+            )
+
+        if not cells:
+            continue
+        cells.sort(key=lambda c: (c.row, c.col))
+
+        # Compute column widths cleanly from 1-col samples
+        known_cols = {c: (sum(w) / len(w)) for c, w in col_samples.items() if w}
+        total_w = max(40.0, tbox.width)
+        missing_cols = num_cols - len(known_cols)
+        if missing_cols == 0 and sum(known_cols.values()) > 0:
+            scale = total_w / sum(known_cols.values())
+            col_widths = [round(max(18.0, known_cols[c] * scale), 2) for c in range(num_cols)]
+        else:
+            rem = max(18.0 * missing_cols, total_w - sum(known_cols.values()))
+            fb = rem / max(1, missing_cols) if missing_cols else total_w / max(1, num_cols)
+            raw_w = [known_cols.get(c, fb) for c in range(num_cols)]
+            scale = total_w / (sum(raw_w) or total_w)
+            col_widths = [round(max(18.0, w * scale), 2) for w in raw_w]
+
+        recovered.append(
+            TableBlock(
+                id=f"p{page_no}_tbl_{tbl_idx}",
+                page_no=page_no,
+                bbox=tbox,
+                num_rows=num_rows,
+                num_cols=num_cols,
+                col_widths_pt=col_widths,
+                cells=cells,
+                style_hint=_detect_table_style(p_page, tbox),
+                source="hybrid",
+            )
+        )
+        existing_table_bboxes.append(tbox)
+        tbl_idx += 1
+
+    return recovered
+
+
 class DoclingAdapter(ParserAdapter):
     """Primary AI layout/table/formula parser using IBM Docling (MIT)."""
 
@@ -213,18 +384,39 @@ class DoclingAdapter(ParserAdapter):
                 # Mask-First pass: identify Figures, Tables, and Formulas so inner text never leaks
                 masked_bboxes: list[BBox] = []
                 excluded_callout_bboxes: list[BBox] = []
+                docling_table_bboxes: list[BBox] = []
+                non_table_masked_bboxes: list[BBox] = []
+                docling_table_count = 0
                 for item, bbox in page_items:
                     label = getattr(item, "label", None)
                     if isinstance(item, PictureItem) or label in (DocItemLabel.PICTURE, DocItemLabel.CHART):
                         masked_bboxes.append(bbox)
                         excluded_callout_bboxes.append(bbox)
+                        non_table_masked_bboxes.append(bbox)
                     elif isinstance(item, TableItem) or label == DocItemLabel.TABLE:
                         masked_bboxes.append(bbox)
                         excluded_callout_bboxes.append(bbox)
+                        docling_table_bboxes.append(bbox)
+                        docling_table_count += 1
                     elif isinstance(item, FormulaItem) or label == DocItemLabel.FORMULA:
                         masked_bboxes.append(bbox)
+                        non_table_masked_bboxes.append(bbox)
 
                 blocks: list[DocumentBlock] = []
+                # Recover explicit vector-bordered tables missed by Docling Layout (e.g. behind watermarks)
+                if not use_ocr and len(p_page.chars or []) >= 10:
+                    recovered_tables = _recover_missed_vector_tables(
+                        p_page=p_page,
+                        page_no=page_no,
+                        existing_table_bboxes=docling_table_bboxes,
+                        existing_non_table_masked=non_table_masked_bboxes,
+                        start_tbl_idx=docling_table_count,
+                    )
+                    for rt in recovered_tables:
+                        blocks.append(rt)
+                        masked_bboxes.append(rt.bbox)
+                        excluded_callout_bboxes.append(rt.bbox)
+
                 fig_idx = 0
                 tbl_idx = 0
                 eq_idx = 0

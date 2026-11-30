@@ -268,6 +268,13 @@ fn prepare_runtime_engine_dir(
         }
         copy_dir_recursive(&engine_source.join("src"), &dst_src)?;
         let _ = fs::write(&marker_file, app_ver);
+    } else {
+        // Always refresh bundled Python source files on launch so hotfixes/test builds take effect immediately
+        let dst_src = runtime_dir.join("src");
+        if dst_src.exists() {
+            let _ = fs::remove_dir_all(&dst_src);
+        }
+        copy_dir_recursive(&engine_source.join("src"), &dst_src)?;
     }
 
     Ok((runtime_dir, false))

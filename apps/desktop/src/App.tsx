@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Cpu,
@@ -40,7 +40,7 @@ export const App: React.FC = () => {
   const [sidecarStatus, setSidecarStatus] = useState<SidecarStatus | null>(null);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [activeJob, setActiveJob] = useState<JobStatusResponse | null>(null);
-  const [appVersion, setAppVersion] = useState<string>("1.0.3");
+  const [appVersion, setAppVersion] = useState<string>("1.0.4");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
   const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
@@ -48,6 +48,7 @@ export const App: React.FC = () => {
   const [presentationPage, setPresentationPage] = useState<number | null>(null);
   const [printPage, setPrintPage] = useState<number | null>(null);
   const [engineModalDismissed, setEngineModalDismissed] = useState<boolean>(false);
+  const autoPromptedVersionRef = useRef<string | null>(null);
 
   const runUpdateCheck = useCallback(
     async (verOverride?: string) => {
@@ -55,6 +56,14 @@ export const App: React.FC = () => {
       try {
         const res = await engineApi.checkUpdate(verOverride || appVersion);
         setUpdateInfo(res);
+        if (
+          res.has_update &&
+          res.latest_version &&
+          autoPromptedVersionRef.current !== res.latest_version
+        ) {
+          autoPromptedVersionRef.current = res.latest_version;
+          setShowUpdateModal(true);
+        }
       } catch (err) {
         setUpdateInfo({
           status: "error",
@@ -146,7 +155,7 @@ export const App: React.FC = () => {
           if (!cancelled) {
             setHealth(h);
             setConnecting(false);
-            void runUpdateCheck(meta.version || "1.0.3");
+            void runUpdateCheck(meta.version || "1.0.4");
           }
           return;
         } catch {
