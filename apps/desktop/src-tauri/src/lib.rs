@@ -227,13 +227,29 @@ fn prepare_runtime_engine_dir(
 
     let app_ver = env!("CARGO_PKG_VERSION");
     let marker_file = runtime_dir.join(".source_version");
+    let ready_marker = runtime_dir.join(format!(".venv_ready_{app_ver}"));
     let current_marker = fs::read_to_string(&marker_file).unwrap_or_default();
 
+    let src_pyproject = fs::read(engine_source.join("pyproject.toml")).ok();
+    let dst_pyproject = fs::read(runtime_dir.join("pyproject.toml")).ok();
+    let pyproject_changed = src_pyproject.is_some() && src_pyproject != dst_pyproject;
+
+    let src_lock_bytes = fs::read(engine_source.join("uv.lock")).ok();
+    let dst_lock_bytes = fs::read(runtime_dir.join("uv.lock")).ok();
+    let lock_changed = src_lock_bytes.is_some() && src_lock_bytes != dst_lock_bytes;
+
     let needs_sync_files = current_marker.trim() != app_ver
+        || !ready_marker.is_file()
         || !runtime_dir.join("pyproject.toml").is_file()
-        || !runtime_dir.join("src").is_dir();
+        || !runtime_dir.join("src").is_dir()
+        || pyproject_changed
+        || lock_changed;
 
     if needs_sync_files {
+        if pyproject_changed || lock_changed {
+            let _ = fs::remove_file(&ready_marker);
+        }
+
         fs::copy(
             engine_source.join("pyproject.toml"),
             runtime_dir.join("pyproject.toml"),
