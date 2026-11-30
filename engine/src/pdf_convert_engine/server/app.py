@@ -14,6 +14,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
 from pdf_convert_engine import __version__
+from pdf_convert_engine.compat import apply_torch_python312_compat
+
+apply_torch_python312_compat()
+
 from pdf_convert_engine.server.hardware import detect_hardware, inspect_local_models
 from pdf_convert_engine.server.models import (
     ConvertRequest,

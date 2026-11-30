@@ -7,6 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pdfplumber
+from pdf_convert_engine.compat import apply_torch_python312_compat
+
+apply_torch_python312_compat()
+
 from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
