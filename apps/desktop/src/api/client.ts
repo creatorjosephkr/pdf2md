@@ -236,7 +236,7 @@ export async function getAppMeta(): Promise<AppMeta> {
       // Fallback below
     }
   }
-  return { os: "web", arch: "web", version: "1.1.0", is_tauri: false };
+  return { os: "web", arch: "web", version: "1.2.0", is_tauri: false };
 }
 
 export async function getSidecarStatus(): Promise<SidecarStatus | null> {

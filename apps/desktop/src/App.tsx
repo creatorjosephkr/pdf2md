@@ -41,7 +41,7 @@ export const App: React.FC = () => {
   const [sidecarStatus, setSidecarStatus] = useState<SidecarStatus | null>(null);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [activeJob, setActiveJob] = useState<JobStatusResponse | null>(null);
-  const [appVersion, setAppVersion] = useState<string>("1.1.0");
+  const [appVersion, setAppVersion] = useState<string>("1.2.0");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
   const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
@@ -156,7 +156,7 @@ export const App: React.FC = () => {
           if (!cancelled) {
             setHealth(h);
             setConnecting(false);
-            void runUpdateCheck(meta.version || "1.1.0");
+            void runUpdateCheck(meta.version || "1.2.0");
           }
           return;
         } catch {

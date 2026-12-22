@@ -81,7 +81,7 @@ jobs:
           cd apps/desktop
           npm ci
           npx tauri build --target "${{ matrix.rust_target }}" --bundles app
-      - name: Ad-hoc deep sign and package custom macOS DMG
+      - name: Sign and package custom macOS DMG
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare-release.outputs.tag }}
@@ -96,7 +96,14 @@ jobs:
           test -d "$SRC_APP"
           rm -rf "$APP_PATH"
           mv "$SRC_APP" "$APP_PATH"
-          codesign --force --deep --sign "${APPLE_SIGNING_IDENTITY:--}" "$APP_PATH"
+          if [ -n "${APPLE_SIGNING_IDENTITY}" ]; then
+            if [ -f "${APP_PATH}/Contents/Resources/bin/uv" ]; then
+              codesign --force --options runtime --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "${APP_PATH}/Contents/Resources/bin/uv"
+            fi
+            codesign --force --options runtime --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "$APP_PATH"
+          else
+            codesign --force --deep --sign "-" "$APP_PATH"
+          fi
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           python3 -m venv /tmp/dmgvenv
           /tmp/dmgvenv/bin/pip install --quiet dmgbuild
@@ -107,6 +114,9 @@ jobs:
             -D background="apps/desktop/src-tauri/dmg/dmg-background.png" \
             -D icon="apps/desktop/src-tauri/icons/icon.icns" \
             "PDF 얼개" "$OUT_NAME"
+          if [ -n "${APPLE_SIGNING_IDENTITY}" ]; then
+            codesign --force --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "$OUT_NAME"
+          fi
           gh release upload "$TAG" "$OUT_NAME" --clobber
 
   build-windows:
