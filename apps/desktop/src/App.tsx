@@ -14,6 +14,7 @@ import type {
   SidecarStatus,
   UpdateCheckResponse,
 } from "./types/engine";
+import { listen } from "@tauri-apps/api/event";
 import {
   engineApi,
   getAppMeta,
@@ -40,7 +41,7 @@ export const App: React.FC = () => {
   const [sidecarStatus, setSidecarStatus] = useState<SidecarStatus | null>(null);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [activeJob, setActiveJob] = useState<JobStatusResponse | null>(null);
-  const [appVersion, setAppVersion] = useState<string>("1.0.4");
+  const [appVersion, setAppVersion] = useState<string>("1.1.0");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
   const [showUpdateModal, setShowUpdateModal] = useState<boolean>(false);
@@ -155,7 +156,7 @@ export const App: React.FC = () => {
           if (!cancelled) {
             setHealth(h);
             setConnecting(false);
-            void runUpdateCheck(meta.version || "1.0.4");
+            void runUpdateCheck(meta.version || "1.1.0");
           }
           return;
         } catch {
@@ -181,6 +182,29 @@ export const App: React.FC = () => {
     void boot();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Listen for native menu "개발자 후원" action
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen("open-sponsor-modal", () => {
+      setShowSponsorModal(true);
+    })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore when running outside Tauri webview
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
     };
   }, []);
 

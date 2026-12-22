@@ -247,7 +247,7 @@ class MarkdownCompiler:
             return self._render_text_block(blk, stats)
         if isinstance(blk, TableBlock):
             stats["tables"] += 1
-            return self._render_table_block(blk, opts)
+            return self._render_table_block(blk, opts, resolve_image_url)
         if isinstance(blk, FormulaBlock):
             stats["formulas"] += 1
             return self._render_formula_block(blk, resolve_image_url)
@@ -315,7 +315,12 @@ class MarkdownCompiler:
             return f"![{alt}]({img_url})"
         return f"*[{alt}]*"
 
-    def _render_table_block(self, blk: TableBlock, opts: MarkdownOptions) -> str:
+    def _render_table_block(
+        self,
+        blk: TableBlock,
+        opts: MarkdownOptions,
+        resolve_image_url=None,
+    ) -> str:
         num_rows = max(1, blk.num_rows)
         num_cols = max(1, blk.num_cols)
         has_merges = any(c.row_span > 1 or c.col_span > 1 for c in blk.cells)
@@ -339,8 +344,16 @@ class MarkdownCompiler:
             row_vals: list[str] = []
             for c in range(num_cols):
                 cell = cell_map.get((r, c))
-                val = _format_runs_text(cell.runs, cell.text) if cell else ""
-                val = val.replace("|", "\\|").replace("\n", " ")
+                if cell and cell.image_path and resolve_image_url is not None:
+                    img_url = resolve_image_url(cell.image_path)
+                    alt = (cell.image_alt or "Icon").replace("\n", " ").strip()
+                    val = f"![{alt}]({img_url})" if img_url else f"*[{alt}]*"
+                elif cell:
+                    val = _format_runs_text(cell.runs, cell.text)
+                    val = val.replace("|", "\\|")
+                    val = re.sub(r"[ \t]*\n[ \t]*", "<br/>", val)
+                else:
+                    val = ""
                 row_vals.append(val)
             rows_txt.append(row_vals)
 

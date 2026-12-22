@@ -160,13 +160,22 @@ class FallbackHeuristicAdapter(ParserAdapter):
                 for t_idx, tbl in enumerate(tables):
                     tx0, ty0, tx1, ty1 = tbl.bbox
                     tbox = BBox(x0=float(tx0), y0=float(ty0), x1=float(tx1), y1=float(ty1))
-                    masked_bboxes.append(tbox)
-                    excluded_callout_bboxes.append(tbox)
                     extracted = tbl.extract() or []
                     if not extracted:
                         continue
                     num_rows = len(extracted)
                     num_cols = max((len(r) for r in extracted), default=1)
+                    if num_cols < 2:
+                        continue
+                    if num_rows <= 2 and tbox.area > pw * ph * 0.70:
+                        max_cell_len = max(
+                            (len((c or "").strip()) for row in extracted for c in row),
+                            default=0,
+                        )
+                        if max_cell_len > 300:
+                            continue
+                    masked_bboxes.append(tbox)
+                    excluded_callout_bboxes.append(tbox)
                     col_w = round(tbox.width / max(1, num_cols), 2)
                     cells: list[TableCellIR] = []
                     for r_i, row in enumerate(extracted):

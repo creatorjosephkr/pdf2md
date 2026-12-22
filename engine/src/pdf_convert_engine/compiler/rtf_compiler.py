@@ -632,11 +632,21 @@ class MarkdownToRtfCompiler:
         if num_cols <= 0:
             return
 
+        if num_cols == 2 and all(
+            ("\\pict" in cells[0] or "[Figure:" in cells[0]) for _, cells in rows if cells
+        ):
+            col_rights = [1150, self.CONTENT_WIDTH_TWIPS]
+        else:
+            col_rights = [
+                round((c_i + 1) * self.CONTENT_WIDTH_TWIPS / num_cols)
+                for c_i in range(num_cols)
+            ]
+
         for is_hdr, cells in rows:
             padded = cells + [""] * (num_cols - len(cells))
             row_def = ["\\trowd\\trgaph108\\trleft0"]
             for c_i in range(num_cols):
-                right_x = round((c_i + 1) * self.CONTENT_WIDTH_TWIPS / num_cols)
+                right_x = col_rights[c_i]
                 bg = "\\clcbpat8" if is_hdr else ""
                 row_def.append(
                     f"{bg}\\clbrdrt\\brdrs\\brdrw10\\brdrcf13"
@@ -646,9 +656,10 @@ class MarkdownToRtfCompiler:
                     f"\\cellx{right_x}"
                 )
             cell_strs = []
-            for txt in padded:
+            for c_i, txt in enumerate(padded):
                 style = "\\b\\cf1" if is_hdr else "\\cf2"
-                cell_strs.append(f"\\pard\\intbl\\f0\\fs19{style} {txt}\\cell")
+                align = "\\qc" if (len(col_rights) == 2 and col_rights[0] == 1150 and c_i == 0) else ""
+                cell_strs.append(f"\\pard\\intbl{align}\\f0\\fs19{style} {txt}\\cell")
             out.append("{" + "".join(row_def) + "".join(cell_strs) + "\\row}")
         out.append("{\\pard\\sa100 \\par}")
 

@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{Manager, RunEvent, State};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+use tauri::{Emitter, Manager, RunEvent, State};
+use tauri_plugin_opener::OpenerExt;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -766,6 +768,73 @@ pub fn run() {
             status: Mutex::new(initial_status),
             engine_url: engine_url.clone(),
             spawn_port,
+        })
+        .menu(|app| {
+            let blog_item = MenuItemBuilder::with_id("developer-blog", "개발자 블로그")
+                .build(app)?;
+            let github_item = MenuItemBuilder::with_id("developer-github", "개발자 GitHub 저장소")
+                .build(app)?;
+            let sponsor_item = MenuItemBuilder::with_id("developer-sponsor", "개발자 후원")
+                .build(app)?;
+
+            let app_menu = {
+                let b = SubmenuBuilder::new(app, "PDF 얼개")
+                    .item(&PredefinedMenuItem::about(app, None, None)?)
+                    .separator()
+                    .item(&blog_item)
+                    .item(&github_item)
+                    .item(&sponsor_item)
+                    .separator();
+                #[cfg(target_os = "macos")]
+                let b = b
+                    .services()
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator();
+                b.quit().build()?
+            };
+
+            let edit_menu = SubmenuBuilder::new(app, "Edit")
+                .undo()
+                .redo()
+                .separator()
+                .cut()
+                .copy()
+                .paste()
+                .select_all()
+                .build()?;
+
+            let window_menu = {
+                let b = SubmenuBuilder::new(app, "Window")
+                    .minimize();
+                #[cfg(target_os = "macos")]
+                let b = b.maximize().separator().close_window();
+                b.build()?
+            };
+
+            MenuBuilder::new(app)
+                .items(&[&app_menu, &edit_menu, &window_menu])
+                .build()
+        })
+        .on_menu_event(|app, event| {
+            match event.id().as_ref() {
+                "developer-blog" => {
+                    let _ = app
+                        .opener()
+                        .open_url("https://blog.naver.com/josephk1010", None::<&str>);
+                }
+                "developer-github" => {
+                    let _ = app
+                        .opener()
+                        .open_url("https://github.com/creatorjosephkr/pdf2md", None::<&str>);
+                }
+                "developer-sponsor" => {
+                    let _ = app.emit("open-sponsor-modal", ());
+                }
+                _ => {}
+            }
         })
         .setup(move |app| {
             if let Some(port) = spawn_port {

@@ -225,6 +225,27 @@
   background-color: #ffffff;
 }
 
+.md-preview img[alt="Icon"] {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  margin: 0.35rem 0 0.25rem;
+  border-radius: 8px;
+}
+
+.md-preview th:has(> img[alt="Icon"]),
+.md-preview td:has(> img[alt="Icon"]) {
+  width: 58px;
+  text-align: center;
+  vertical-align: middle;
+  padding: 0.45rem;
+}
+
+.md-preview th > img[alt="Icon"],
+.md-preview td > img[alt="Icon"] {
+  margin: 0 auto;
+}
+
 .md-preview .katex-display {
   overflow-x: auto;
   overflow-y: hidden;

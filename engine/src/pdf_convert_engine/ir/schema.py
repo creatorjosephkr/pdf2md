@@ -165,6 +165,8 @@ class TableCellIR(BaseModel):
     col_span: int = Field(default=1, ge=1)
     text: str = ""
     runs: list[TextRun] = Field(default_factory=list)
+    image_path: str | None = None
+    image_alt: str | None = None
     is_header: bool = False
     alignment: Alignment = Alignment.LEFT
     fill_hex: str | None = None
