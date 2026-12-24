@@ -1,5 +1,3 @@
-<img width="200" height="200" alt="app-icon" src="https://github.com/user-attachments/assets/c4c746fa-3bc1-4546-8c39-72907b264335" />
-
 
 # PDF 얼개 (PDF Eolgae) — 학술 PDF → 마크다운 · RTF 변환기
 
